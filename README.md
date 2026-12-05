@@ -21,11 +21,13 @@ finally an "'AGI' browser tab" — until you can afford the endgame capstone:
    publish. Watch the red numbers.
 3. **🛠️ Upgrades tab** — one-time and repeatable purchases: click power,
    agent multipliers, autoclickers, and hardware. Most cost CP, but the
-   **operations line** (growth hacker, ad blitzes, referral loops, secrets
-   managers) is paid from your **bank** — money finally has somewhere to go.
-   Some upgrades gate content (a friend's MacBook unlocks iOS slop; the
-   Steam Direct fee unlocks Steam slop; the RTX 5090 unlocks program level
-   7+).
+   **operations line** is paid from your **bank** — and it feeds back into
+   CP: bootcamps and inference budgets boost agent output, nightly batch
+   jobs auto-approve while you're away, ads and referral loops grow
+   revenue and users. That's the core loop: **CP → publish slop → money →
+   more CP.** Some upgrades gate content (a friend's MacBook unlocks iOS
+   slop; the Steam Direct fee unlocks Steam slop; the RTX 5090 unlocks
+   program level 7+).
 4. **🚀 Slop tab** — publish a program and **name it yourself**. Each program
    earns $/s and users. Level programs up (up to 10) to multiply revenue and
    users — later levels require more agents, more users, or specific hardware.

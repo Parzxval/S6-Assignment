@@ -11,7 +11,7 @@ export const PROGRAM_USAGE_SHARE = 0.25; // API bill as a share of a program's r
 export const REVENUE_GROWTH = 2.2; // program revenue per level
 export const USER_GROWTH = 2.5; // program users per level
 export const PUBLISH_GROWTH = 1.8; // publish price per owned copy of a type
-export const LEVEL_COST_GROWTH = 6; // CP cost per level
+export const LEVEL_COST_GROWTH = 4.5; // CP cost per level
 
 // --- incidents ---
 export const BREACH_CHANCE_PER_SEC = 0.0025; // once you employ at least one agent
