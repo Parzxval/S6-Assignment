@@ -149,8 +149,12 @@ const topbar = el(
     ),
     el(
       "div",
-      { class: "res" },
-      el("span", { class: "res-label" }, "⚙️ auto-approve"),
+      {
+        class: "res",
+        title:
+          "Completion Points earned per second from agents, autoclickers and clout",
+      },
+      el("span", { class: "res-label" }, "⚡ CP/s"),
       cpsValue,
     ),
     el(
