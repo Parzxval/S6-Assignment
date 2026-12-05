@@ -10,6 +10,7 @@ export interface AgentDef {
   baseCost: number; // CP for the first hire
   growth: number; // cost multiplier per agent owned
   cps: number; // CP per second, each
+  upkeep: number; // API bill in $ per second, each
 }
 
 export type UpgradeKind =
@@ -29,6 +30,7 @@ export interface UpgradeDef {
   kind: UpgradeKind;
   amount: number;
   requires?: string; // id of an upgrade that must be owned first
+  note?: string; // extra requirement-style note shown in the shop
 }
 
 export const AGENTS: AgentDef[] = [
@@ -40,6 +42,7 @@ export const AGENTS: AgentDef[] = [
     baseCost: 25,
     growth: 1.15,
     cps: 0.5,
+    upkeep: 0.04,
   },
   {
     id: "junior",
@@ -49,6 +52,7 @@ export const AGENTS: AgentDef[] = [
     baseCost: 250,
     growth: 1.15,
     cps: 4,
+    upkeep: 0.3,
   },
   {
     id: "senior",
@@ -58,6 +62,7 @@ export const AGENTS: AgentDef[] = [
     baseCost: 2500,
     growth: 1.15,
     cps: 25,
+    upkeep: 1.8,
   },
 ];
 
@@ -176,4 +181,147 @@ export const UPGRADES: UpgradeDef[] = [
     amount: 15,
     requires: "autoclicker2",
   },
+  {
+    id: "macbook",
+    name: "Friend's MacBook (indefinite loan)",
+    emoji: "💻",
+    flavor: "They moved abroad. The Mac stayed.",
+    baseCost: 500,
+    growth: 1,
+    kind: "clickAdd",
+    amount: 1,
+    note: "required to publish iOS slop",
+  },
+  {
+    id: "steam-direct",
+    name: "Steam Direct Fee (in CP)",
+    emoji: "🎫",
+    flavor: "$100, but in CP, because Steam wants real money.",
+    baseCost: 8000,
+    growth: 1,
+    kind: "clickAdd",
+    amount: 2,
+    note: "required to publish Steam slop",
+  },
+  {
+    id: "llm-key",
+    name: "Production API Key (handle with care)",
+    emoji: "🔑",
+    flavor: "What could possibly go wrong.",
+    baseCost: 20000,
+    growth: 1,
+    kind: "agentMult",
+    amount: 0.2,
+    note: "required for program level 4+",
+  },
+  {
+    id: "server-rack",
+    name: "Server Rack in the Closet",
+    emoji: "🗄️",
+    flavor: "Your apartment is now a microclimate.",
+    baseCost: 400000,
+    growth: 1,
+    kind: "agentMult",
+    amount: 0.5,
+    note: "required for program level 5+",
+  },
 ];
+
+// --- published slop ---
+export interface ProgramDef {
+  id: string;
+  name: string;
+  emoji: string;
+  flavor: string;
+  cost: number; // CP for the first copy
+  revenue: number; // $/s at level 1
+  users: number; // users at level 1
+  requires?: string; // upgrade id gate
+}
+
+export const PROGRAMS: ProgramDef[] = [
+  {
+    id: "wrapper",
+    name: "B2B SaaS GPT Wrapper",
+    emoji: "📊",
+    flavor: "AI for Slack, or Slack for AI. Enterprise pricing either way.",
+    cost: 100,
+    revenue: 1,
+    users: 25,
+  },
+  {
+    id: "iosapp",
+    name: "Vibecoded iOS App",
+    emoji: "📱",
+    flavor: "Rejected once for 'having buttons'. Shipped anyway.",
+    cost: 1500,
+    revenue: 7,
+    users: 400,
+    requires: "macbook",
+  },
+  {
+    id: "roblox",
+    name: "Vibecoded Roblox Game",
+    emoji: "🧱",
+    flavor: "Oof. Ouch. My bones.",
+    cost: 12000,
+    revenue: 45,
+    users: 6000,
+  },
+  {
+    id: "steam",
+    name: "Vibecoded Steam Game",
+    emoji: "🎮",
+    flavor: "90% positive. 'AI assets' tags trending.",
+    cost: 90000,
+    revenue: 220,
+    users: 30000,
+    requires: "steam-direct",
+  },
+  {
+    id: "influencer",
+    name: "AI Influencer Channel",
+    emoji: "🤳",
+    flavor: "Posts 400 times a day. The influencer does not exist.",
+    cost: 600000,
+    revenue: 1100,
+    users: 180000,
+  },
+  {
+    id: "coin",
+    name: "Vibe-coded Crypto Coin",
+    emoji: "🪙",
+    flavor: "The whitepaper was written by the AI. The AI is also an investor.",
+    cost: 4000000,
+    revenue: 6000,
+    users: 1200000,
+  },
+  {
+    id: "agi",
+    name: "'AGI' Browser Tab",
+    emoji: "🌐",
+    flavor: "It's a textarea. With confidence.",
+    cost: 30000000,
+    revenue: 35000,
+    users: 12000000,
+  },
+];
+
+// --- progression gates shared by every program type ---
+export interface LevelReq {
+  agents?: number;
+  users?: number;
+  upgrade?: string;
+}
+
+export const LEVEL_REQS: Record<number, LevelReq> = {
+  2: { agents: 3 },
+  3: { agents: 8 },
+  4: { upgrade: "llm-key" },
+  5: { upgrade: "server-rack" },
+  6: { agents: 40 },
+  7: { upgrade: "gpu-5090", users: 250000 },
+  8: { upgrade: "cluster" },
+  9: { agents: 150 },
+  10: { upgrade: "ddr5" },
+};

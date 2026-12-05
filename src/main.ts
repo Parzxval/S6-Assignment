@@ -1,12 +1,12 @@
 // vibe.exe — an AI slop tycoon.
-// Approve the AI's edits to earn Completion Points (CP), hire agents, and buy
-// gear. Game rules live in game/engine.ts, content in game/data.ts; this file
-// is pixels and wiring.
+// Approve the AI's edits to earn Completion Points (CP), hire agents, buy
+// gear, and publish named, levelable slop programs for money. Game rules live
+// in game/engine.ts, content in game/data.ts; this file is pixels and wiring.
 
 // @deno-types="./asset-url.d.ts"
 import logoUrl from "./assets/logo.svg?no-inline";
-import { AGENTS, UPGRADES } from "./game/data.ts";
-import type { AgentDef, UpgradeDef } from "./game/data.ts";
+import { AGENTS, PROGRAMS, UPGRADES } from "./game/data.ts";
+import type { AgentDef, ProgramDef, UpgradeDef } from "./game/data.ts";
 import * as game from "./game/engine.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -27,6 +27,10 @@ function fmt(n: number): string {
   return `${(Math.round(value * 100) / 100).toLocaleString("en-US")}${
     UNITS[tier]
   }`;
+}
+
+function fmtMoney(n: number): string {
+  return n < 0 ? `-$${fmt(Math.abs(n))}` : `$${fmt(n)}`;
 }
 
 // --- tiny DOM helper ---
@@ -90,10 +94,26 @@ function approveLine() {
   pushPendingLine();
 }
 
-// --- layout ---
+// --- toasts ---
+const toasts = el("div", { class: "toasts" });
+
+function toast(text: string) {
+  const item = el("div", { class: "toast" }, text);
+  toasts.append(item);
+  while (toasts.childElementCount > 4) toasts.firstElementChild?.remove();
+  setTimeout(() => {
+    item.classList.add("gone");
+    setTimeout(() => item.remove(), 350);
+  }, 5200);
+}
+
+// --- layout: header ---
 const cpValue = el("b", {}, "0");
 const cpsValue = el("b", {}, "+0/s");
 const teamValue = el("b", {}, "0");
+const usersValue = el("b", {}, "0");
+const moneyValue = el("b", {}, "$250");
+const netValue = el("b", {}, "+$0/s");
 
 const topbar = el(
   "header",
@@ -136,9 +156,28 @@ const topbar = el(
       el("span", { class: "res-label" }, "🤖 agents"),
       teamValue,
     ),
+    el(
+      "div",
+      { class: "res" },
+      el("span", { class: "res-label" }, "👥 users"),
+      usersValue,
+    ),
+    el(
+      "div",
+      { class: "res" },
+      el("span", { class: "res-label" }, "💵 bank"),
+      moneyValue,
+    ),
+    el(
+      "div",
+      { class: "res" },
+      el("span", { class: "res-label" }, "📈 net"),
+      netValue,
+    ),
   ),
 );
 
+// --- layout: left panel ---
 const floaters = el("div", { class: "floaters" });
 
 const approveSub = el("span", { class: "approve-sub" }, "+1 CP");
@@ -152,6 +191,7 @@ const approveBtn = el(
 
 const statsClicks = el("b", {}, "0");
 const statsAuto = el("b", {}, "0");
+const statsSlop = el("b", {}, "0");
 
 const left = el(
   "section",
@@ -169,6 +209,7 @@ const left = el(
     { class: "stats" },
     el("div", { class: "stat" }, el("span", {}, "clicks"), statsClicks),
     el("div", { class: "stat" }, el("span", {}, "auto-approvals"), statsAuto),
+    el("div", { class: "stat" }, el("span", {}, "slop shipped"), statsSlop),
   ),
   floaters,
 );
@@ -247,7 +288,7 @@ function agentItem(def: AgentDef): ShopItem {
     title: def.name,
     flavor: def.flavor,
     action: "hire",
-    effect: () => `${fmt(def.cps)} CP/s each`,
+    effect: () => `${fmt(def.cps)} CP/s · $${fmt(def.upkeep)}/s each`,
     owned: () => `×${state.agents[def.id] ?? 0}`,
     price: () => `${fmt(game.agentCost(state, def))} CP`,
     locked: () => false,
@@ -278,7 +319,7 @@ function upgradeItem(def: UpgradeDef): ShopItem {
     title: def.name,
     flavor: def.flavor,
     action: "buy",
-    effect: () => upgradeEffectLabel(def),
+    effect: () => upgradeEffectLabel(def) + (def.note ? ` · ${def.note}` : ""),
     owned: () => {
       const count = state.upgrades[def.id] ?? 0;
       return count > 0 ? `×${count}` : "";
@@ -297,6 +338,147 @@ function upgradeItem(def: UpgradeDef): ShopItem {
   };
 }
 
+const agentsPane = el(
+  "div",
+  { class: "pane" },
+  ...AGENTS.map(agentItem).map(buildRow),
+);
+const upgradesPane = el(
+  "div",
+  { class: "pane hidden" },
+  ...UPGRADES.map(upgradeItem).map(buildRow),
+);
+
+// --- slop pane: published programs ---
+interface SlopRowRefs {
+  inst: game.ProgramInstance;
+  button: HTMLButtonElement;
+  price: HTMLElement;
+  req: HTMLElement;
+  rate: HTMLElement;
+}
+
+const slopRows: SlopRowRefs[] = [];
+const slopList = el("div", {});
+
+const publishBtn = el(
+  "button",
+  { class: "publish", type: "button" },
+  "🚀 Publish new slop",
+);
+
+function renderSlopPane() {
+  slopList.replaceChildren();
+  slopRows.length = 0;
+
+  if (state.programs.length === 0) {
+    slopList.append(
+      el(
+        "p",
+        { class: "muted" },
+        "Nothing shipped yet. Publish your first program and the money (finally) starts flowing in.",
+      ),
+    );
+  }
+
+  for (const [index, inst] of state.programs.entries()) {
+    const def = game.programDef(inst.defId);
+    if (!def) continue;
+    const price = el("span", { class: "cost" }, "");
+    const req = el("div", { class: "req" }, "");
+    const rate = el("div", { class: "shop-rate slop-rate" }, "");
+    const button = el(
+      "button",
+      { class: "buy", type: "button" },
+      el("span", { class: "buy-label" }, `Lv ${inst.level + 1} →`),
+      price,
+    );
+    button.addEventListener("click", () => {
+      if (!game.levelUpProgram(state, index).ok) return;
+      renderSlopPane();
+      updateHeader();
+    });
+    slopRows.push({ inst, button, price, req, rate });
+    slopList.append(
+      el(
+        "div",
+        { class: "shop-row slop-row" },
+        el("span", { class: "shop-emoji" }, def.emoji),
+        el(
+          "div",
+          { class: "shop-info" },
+          el(
+            "div",
+            { class: "shop-name" },
+            `«${inst.name}»`,
+            el("span", { class: "lvl" }, `Lv ${inst.level}`),
+          ),
+          el("div", { class: "shop-flavor muted" }, def.name),
+          rate,
+        ),
+        el(
+          "div",
+          { class: "slop-side" },
+          button,
+          req,
+        ),
+      ),
+    );
+  }
+}
+
+const slopPane = el(
+  "div",
+  { class: "pane hidden" },
+  publishBtn,
+  slopList,
+);
+
+// per-frame numbers for the slop pane
+function updateSlopPane() {
+  for (const row of slopRows) {
+    const def = game.programDef(row.inst.defId);
+    if (!def) continue;
+    const revenue = game.programRevenue(row.inst, def);
+    const users = game.programUsers(row.inst, def);
+    row.rate.textContent = `+$${fmt(revenue)}/s · ${fmt(users)} users`;
+    const cost = game.levelUpCost(row.inst);
+    const missing = game.missingLevelReq(state, row.inst);
+    row.price.textContent = `${fmt(cost.cp)} CP${
+      cost.money > 0 ? ` + ${fmtMoney(cost.money)}` : ""
+    }`;
+    row.req.textContent = missing ? `needs: ${missing}` : "";
+    row.button.disabled = missing !== null ||
+      state.cp < cost.cp || state.money < cost.money;
+  }
+}
+
+// --- tabs ---
+const tabAgents = el(
+  "button",
+  { class: "tab active", type: "button" },
+  "🤖 Agents",
+);
+const tabUpgrades = el(
+  "button",
+  { class: "tab", type: "button" },
+  "🛠️ Upgrades",
+);
+const tabSlop = el("button", { class: "tab", type: "button" }, "🚀 Slop");
+const tabs = [tabAgents, tabUpgrades, tabSlop];
+const panes = [agentsPane, upgradesPane, slopPane];
+
+function selectTab(active: HTMLButtonElement) {
+  for (const [i, tab] of tabs.entries()) {
+    tab.classList.toggle("active", tab === active);
+    panes[i].classList.toggle("hidden", tab !== active);
+  }
+}
+
+tabAgents.addEventListener("click", () => selectTab(tabAgents));
+tabUpgrades.addEventListener("click", () => selectTab(tabUpgrades));
+tabSlop.addEventListener("click", () => selectTab(tabSlop));
+
 const right = el(
   "aside",
   { class: "panel" },
@@ -306,10 +488,8 @@ const right = el(
     el("span", {}, "SHOP"),
     el("span", { class: "muted" }, "vibecoding gear"),
   ),
-  el("div", { class: "section-title" }, "🛠️ Tools & hardware"),
-  ...UPGRADES.map(upgradeItem).map(buildRow),
-  el("div", { class: "section-title" }, "🤖 AI agents"),
-  ...AGENTS.map(agentItem).map(buildRow),
+  el("div", { class: "tabs" }, ...tabs),
+  ...panes,
 );
 
 const layout = el("main", { class: "layout" }, left, right);
@@ -319,7 +499,118 @@ const footer = el(
   "vibe.exe · progress autosaves locally · an AI slop tycoon",
 );
 
-app.append(topbar, layout, footer);
+// --- publish modal ---
+const modalRoot = el("div", { class: "modal-root hidden" });
+
+function closeModal() {
+  modalRoot.classList.add("hidden");
+}
+
+function openModal(content: HTMLElement) {
+  modalRoot.replaceChildren(content);
+  modalRoot.classList.remove("hidden");
+}
+
+modalRoot.addEventListener("click", (event) => {
+  if (event.target === modalRoot) closeModal();
+});
+
+function openPublishModal() {
+  let selected: ProgramDef | null = null;
+  const nameInput = el("input", {
+    class: "oc-input name-input",
+    type: "text",
+    placeholder: "Untitled Slop",
+    maxlength: "40",
+  });
+  const shipBtn = el(
+    "button",
+    { class: "publish ship", type: "button" },
+    "Pick a program type first",
+  );
+  shipBtn.disabled = true;
+
+  const cards: HTMLButtonElement[] = [];
+
+  function refreshFooter() {
+    if (!selected) {
+      shipBtn.textContent = "Pick a program type first";
+      shipBtn.disabled = true;
+      return;
+    }
+    shipBtn.textContent = `Ship it — ${
+      fmt(game.publishCost(state, selected))
+    } CP`;
+    shipBtn.disabled = state.cp < game.publishCost(state, selected);
+  }
+
+  function select(def: ProgramDef) {
+    selected = def;
+    for (const [i, card] of cards.entries()) {
+      card.classList.toggle("selected", PROGRAMS[i] === def);
+    }
+    refreshFooter();
+  }
+
+  for (const def of PROGRAMS) {
+    const locked = game.publishLocked(state, def);
+    const card = el(
+      "button",
+      { class: "prog-card", type: "button" },
+      el("div", { class: "prog-emoji" }, def.emoji),
+      el("div", { class: "prog-name" }, def.name),
+      el("div", { class: "prog-flavor muted" }, def.flavor),
+      el(
+        "div",
+        { class: "prog-stats" },
+        locked
+          ? `needs: ${
+            UPGRADES.find((u) => u.id === def.requires)?.name ?? "an upgrade"
+          }`
+          : `+${fmtMoney(def.revenue)}/s · +${fmt(def.users)} users · ${
+            fmt(game.publishCost(state, def))
+          } CP`,
+      ),
+    );
+    if (locked) card.disabled = true;
+    card.addEventListener("click", () => {
+      if (!locked) select(def);
+    });
+    cards.push(card);
+  }
+
+  const card = el(
+    "div",
+    { class: "modal-card" },
+    el(
+      "div",
+      { class: "panel-head" },
+      el("span", {}, "PUBLISH NEW SLOP"),
+      el("button", { class: "close", type: "button" }, "✕"),
+    ),
+    el("div", { class: "prog-grid" }, ...cards),
+    el("div", { class: "name-row" }, nameInput, shipBtn),
+  );
+  card.querySelector(".close")?.addEventListener("click", closeModal);
+  shipBtn.addEventListener("click", () => {
+    if (!selected) return;
+    const name = nameInput.value;
+    if (!game.publishProgram(state, selected, name).ok) return;
+    toast(
+      `Shipped «${
+        name.trim() === "" ? "Untitled Slop" : name.trim()
+      }» — users incoming`,
+    );
+    closeModal();
+    renderSlopPane();
+    updateHeader();
+  });
+  openModal(card);
+}
+
+publishBtn.addEventListener("click", openPublishModal);
+
+app.append(topbar, layout, footer, toasts, modalRoot);
 
 // --- actions ---
 function updateHeader() {
@@ -327,10 +618,20 @@ function updateHeader() {
   cpValue.textContent = Math.floor(state.cp).toLocaleString("en-US");
   cpsValue.textContent = `+${fmt(stats.cpPerSec)}/s`;
   teamValue.textContent = stats.agentCount.toLocaleString("en-US");
+  usersValue.textContent = fmt(stats.users);
+  moneyValue.textContent = fmtMoney(state.money);
+  moneyValue.classList.toggle("bad", state.money < 0);
+  netValue.textContent = `${stats.netPerSec >= 0 ? "+" : "-"}$${
+    fmt(Math.abs(stats.netPerSec))
+  }/s`;
+  netValue.classList.toggle("bad", stats.netPerSec < 0);
   statsClicks.textContent = state.clicks.toLocaleString("en-US");
   statsAuto.textContent = state.autoApprovals.toLocaleString("en-US");
+  statsSlop.textContent = state.programs.length.toLocaleString("en-US");
   approveSub.textContent = `+${fmt(stats.cpPerClick)} CP`;
 }
+
+let debtToastShown = false;
 
 approveBtn.addEventListener("click", (event) => {
   const gain = game.approve(state);
@@ -366,13 +667,20 @@ function frame(now: number) {
     approveLine();
   }
 
+  if (!debtToastShown && state.money < 0) {
+    debtToastShown = true;
+    toast("💰 Negative balance — congratulations, you are a startup now.");
+  }
+
   updateHeader();
   updateAffordability();
+  updateSlopPane();
   requestAnimationFrame(frame);
 }
 
 // --- boot ---
 pushPendingLine();
 refreshRows();
+renderSlopPane();
 updateHeader();
 requestAnimationFrame(frame);
