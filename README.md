@@ -20,17 +20,23 @@ finally an "'AGI' browser tab" — until you can afford the endgame capstone:
    small funding runway, and **you will go negative** until your first
    publish. Watch the red numbers.
 3. **🛠️ Upgrades tab** — one-time and repeatable purchases: click power,
-   agent multipliers, autoclickers, and hardware. Some upgrades gate content
-   (a friend's MacBook unlocks iOS slop; the Steam Direct fee unlocks Steam
-   slop; the RTX 5090 unlocks program level 7+).
+   agent multipliers, autoclickers, and hardware. Most cost CP, but the
+   **operations line** (growth hacker, ad blitzes, referral loops, secrets
+   managers) is paid from your **bank** — money finally has somewhere to go.
+   Some upgrades gate content (a friend's MacBook unlocks iOS slop; the
+   Steam Direct fee unlocks Steam slop; the RTX 5090 unlocks program level
+   7+).
 4. **🚀 Slop tab** — publish a program and **name it yourself**. Each program
    earns $/s and users. Level programs up (up to 10) to multiply revenue and
    users — later levels require more agents, more users, or specific hardware.
 5. **🔑 Incidents** — once you hire agents, your production API key will
-   eventually leak (it was only a matter of time). Money drains ×4 until you
-   fix it: **rotate the key** (paid, instant), **purge git history** (free,
-   takes 20 seconds), or **post an apology thread** (free, 50% chance it goes
-   viral and you earn CP).
+   eventually leak (it was only a matter of time). While it's out, API bills
+   run **×10** until you fix it: **rotate the key** (instant, costs about a
+   minute of normal API spend), **purge git history** (free, but 45 seconds
+   of ×10 bills while it runs), or **post an apology thread** (free and
+   instant, but a coin flip: 50% chance it goes viral and you earn CP, 50%
+   chance it gets ratio'd and you lose 25% of your bank to refunds).
+   Secrets managers make leaks rarer.
 6. Progress autosaves to localStorage every 10 seconds; coming back within 8
    hours grants offline catch-up at half rate.
 

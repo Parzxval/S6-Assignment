@@ -321,7 +321,29 @@ function upgradeEffectLabel(def: UpgradeDef): string {
       return `×${def.amount} ALL Completion Points`;
     case "autoRate":
       return `+${def.amount} approvals/s`;
+    case "revenueMult":
+      return `+${Math.round(def.amount * 100)}% program revenue`;
+    case "userMult":
+      return `+${Math.round(def.amount * 100)}% users`;
+    case "breachResist":
+      return `API key leaks ${
+        def.amount < 1
+          ? `${def.amount * 100}% as often`
+          : `×${def.amount} more often`
+      }`;
   }
+}
+
+function upgradePriceLabel(def: UpgradeDef): string {
+  return def.currency === "money"
+    ? fmtMoney(game.upgradeCost(state, def))
+    : `${fmt(game.upgradeCost(state, def))} CP`;
+}
+
+function upgradeAffordable(def: UpgradeDef): boolean {
+  return def.currency === "money"
+    ? state.money >= game.upgradeCost(state, def)
+    : state.cp >= game.upgradeCost(state, def);
 }
 
 function upgradeItem(def: UpgradeDef): ShopItem {
@@ -337,12 +359,12 @@ function upgradeItem(def: UpgradeDef): ShopItem {
     },
     price: () => {
       if (game.upgradeMaxed(state, def)) return "";
-      return `${fmt(game.upgradeCost(state, def))} CP`;
+      return upgradePriceLabel(def);
     },
     locked: () =>
       game.upgradeMaxed(state, def) || game.upgradeLocked(state, def),
     lockedLabel: () => (game.upgradeMaxed(state, def) ? "max" : "locked"),
-    affordable: () => state.cp >= game.upgradeCost(state, def),
+    affordable: () => upgradeAffordable(def),
     buy: () => {
       game.buyUpgrade(state, def);
     },
@@ -447,11 +469,12 @@ const slopPane = el(
 
 // per-frame numbers for the slop pane
 function updateSlopPane() {
+  const stats = game.computeStats(state);
   for (const row of slopRows) {
     const def = game.programDef(row.inst.defId);
     if (!def) continue;
-    const revenue = game.programRevenue(row.inst, def);
-    const users = game.programUsers(row.inst, def);
+    const revenue = game.programRevenue(row.inst, def) * stats.revenueMult;
+    const users = game.programUsers(row.inst, def) * stats.userMult;
     row.rate.textContent = `+$${fmt(revenue)}/s · ${fmt(users)} users`;
     const cost = game.levelUpCost(row.inst);
     const missing = game.missingLevelReq(state, row.inst);
@@ -572,6 +595,7 @@ function openPublishModal() {
     refreshFooter();
   }
 
+  const mstats = game.computeStats(state);
   for (const def of PROGRAMS) {
     const locked = game.publishLocked(state, def);
     const card = el(
@@ -587,9 +611,9 @@ function openPublishModal() {
           ? `needs: ${
             UPGRADES.find((u) => u.id === def.requires)?.name ?? "an upgrade"
           }`
-          : `+${fmtMoney(def.revenue)}/s · +${fmt(def.users)} users · ${
-            fmt(game.publishCost(state, def))
-          } CP`,
+          : `+${fmtMoney(def.revenue * mstats.revenueMult)}/s · +${
+            fmt(def.users * mstats.userMult)
+          } users · ${fmt(game.publishCost(state, def))} CP`,
       ),
     );
     if (locked) card.disabled = true;
@@ -654,7 +678,7 @@ function openBreachModal() {
     el(
       "div",
       { class: "fix-sub muted" },
-      `free · ${game.BREACH_PURGE_SECONDS}s of leaking while it runs`,
+      `free · ${game.BREACH_PURGE_SECONDS}s of ×${game.BREACH_USAGE_MULT} API bills while it runs`,
     ),
   );
   purgeBtn.addEventListener("click", () => {
@@ -669,13 +693,17 @@ function openBreachModal() {
     el(
       "div",
       { class: "fix-sub muted" },
-      "free · instant · 50% chance it goes viral (+CP)",
+      `free · instant · 50% viral (+CP), 50% ratio'd (−${
+        Math.round(game.BREACH_REFUND_SHARE * 100)
+      }% of your bank)`,
     ),
   );
   apologyBtn.addEventListener("click", () => {
     const result = game.fixBreachApology(state);
     if (result?.viral) {
       toast("📣 Your apology went viral. The drama paid in CP.");
+    } else if (result?.backfired) {
+      toast("💀 The thread got ratio'd. Refund wave incoming.");
     }
     closeModal();
   });

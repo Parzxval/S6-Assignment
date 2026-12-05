@@ -15,9 +15,11 @@ export const LEVEL_COST_GROWTH = 6; // CP cost per level
 
 // --- incidents ---
 export const BREACH_CHANCE_PER_SEC = 0.0025; // once you employ at least one agent
-export const BREACH_USAGE_MULT = 4; // API bills while the key is exposed
-export const BREACH_PURGE_SECONDS = 20; // how long the free fix takes
-export const BREACH_ROTATE_FLOOR = 75; // minimum cost to rotate the key
+export const BREACH_USAGE_MULT = 10; // API bills while the key is exposed
+export const BREACH_PURGE_SECONDS = 45; // how long the free fix takes
+export const BREACH_ROTATE_FLOOR = 500; // minimum cost to rotate the key
+export const BREACH_ROTATE_USAGE_SECONDS = 60; // rotate costs this many seconds of normal API spend
+export const BREACH_REFUND_SHARE = 0.25; // bank lost when an apology thread gets ratio'd
 
 export interface GameState {
   cp: number;
@@ -78,6 +80,9 @@ export interface Stats {
   usagePerSec: number; // agent upkeep + program API bills
   leakPerSec: number; // extra bills while the key is exposed
   netPerSec: number;
+  breachChanceMult: number; // multiplier on the random-leak chance
+  revenueMult: number; // global program revenue multiplier (ads etc.)
+  userMult: number; // global userbase multiplier (referrals etc.)
 }
 
 // One walk over the content lists turns owned counts into current rates.
@@ -88,6 +93,9 @@ export function computeStats(state: GameState): Stats {
   let allMult = 1;
   let upkeepMult = 1;
   let autoRate = 0;
+  let revenueMult = 1;
+  let userMult = 1;
+  let breachChanceMult = 1;
 
   for (const def of UPGRADES) {
     const owned = state.upgrades[def.id] ?? 0;
@@ -108,6 +116,15 @@ export function computeStats(state: GameState): Stats {
         break;
       case "autoRate":
         autoRate += def.amount;
+        break;
+      case "revenueMult":
+        revenueMult *= 1 + def.amount * owned;
+        break;
+      case "userMult":
+        userMult *= 1 + def.amount * owned;
+        break;
+      case "breachResist":
+        breachChanceMult *= Math.pow(def.amount, owned);
         break;
     }
   }
@@ -132,6 +149,8 @@ export function computeStats(state: GameState): Stats {
     users += programUsers(inst, def);
     incomePerSec += programRevenue(inst, def);
   }
+  incomePerSec *= revenueMult; // ads and marketing scale the whole catalog
+  users *= userMult; // referral loops scale the whole userbase
   usagePerSec += incomePerSec * PROGRAM_USAGE_SHARE;
 
   // clout: your slop's users hype up your clicking
@@ -149,6 +168,9 @@ export function computeStats(state: GameState): Stats {
     usagePerSec,
     leakPerSec,
     netPerSec: incomePerSec - usagePerSec - leakPerSec,
+    breachChanceMult,
+    revenueMult,
+    userMult,
   };
 }
 
@@ -226,7 +248,9 @@ export function upgradeCost(state: GameState, def: UpgradeDef): number {
 }
 
 export function upgradeMaxed(state: GameState, def: UpgradeDef): boolean {
-  return def.max !== undefined && (state.upgrades[def.id] ?? 0) >= def.max;
+  const owned = state.upgrades[def.id] ?? 0;
+  if (def.max !== undefined) return owned >= def.max;
+  return def.growth === 1 && owned >= 1; // growth 1 without a cap = one-shot
 }
 
 export function upgradeLocked(state: GameState, def: UpgradeDef): boolean {
@@ -256,7 +280,11 @@ export function buyAgent(state: GameState, def: AgentDef): BuyResult {
 export function buyUpgrade(state: GameState, def: UpgradeDef): BuyResult {
   if (upgradeMaxed(state, def)) return { ok: false, reason: "maxed" };
   if (upgradeLocked(state, def)) return { ok: false, reason: "locked" };
-  if (!spendCp(state, upgradeCost(state, def))) {
+  const cost = upgradeCost(state, def);
+  if (def.currency === "money") {
+    if (state.money < cost) return { ok: false, reason: "cost" };
+    state.money -= cost;
+  } else if (!spendCp(state, cost)) {
     return { ok: false, reason: "cost" };
   }
   state.upgrades[def.id] = (state.upgrades[def.id] ?? 0) + 1;
@@ -302,7 +330,10 @@ export function levelUpProgram(
 // --- incidents ---
 export function breachRotateCost(state: GameState): number {
   const usage = computeStats(state).usagePerSec;
-  return Math.max(BREACH_ROTATE_FLOOR, usage * BREACH_USAGE_MULT * 4);
+  return Math.max(
+    BREACH_ROTATE_FLOOR,
+    usage * BREACH_ROTATE_USAGE_SECONDS,
+  );
 }
 
 export function fixBreachRotate(state: GameState): BuyResult {
@@ -322,16 +353,26 @@ export function fixBreachPurge(state: GameState): BuyResult {
   return { ok: true };
 }
 
-export function fixBreachApology(state: GameState): { viral: boolean } | null {
+export interface ApologyResult {
+  viral: boolean; // the thread popped: bonus CP
+  backfired: boolean; // the thread got ratio'd: refund wave
+}
+
+export function fixBreachApology(
+  state: GameState,
+  rng: () => number = Math.random,
+): ApologyResult | null {
   if (!state.breach) return null;
   state.breach = null;
-  // the internet loves a good apology thread, 50% of the time
-  const viral = Math.random() < 0.5;
-  if (viral) {
+  // the internet loves a good apology thread... half the time
+  if (rng() < 0.5) {
     const stats = computeStats(state);
     state.cp += Math.max(50, stats.cpPerSec * 45);
+    return { viral: true, backfired: false };
   }
-  return { viral };
+  // ...the other half it becomes the main character
+  state.money *= 1 - BREACH_REFUND_SHARE;
+  return { viral: false, backfired: true };
 }
 
 // --- per-frame behavior ---
@@ -360,9 +401,10 @@ export function tick(state: GameState, dt: number): void {
     }
   }
 
-  // random incident: exposed API key (needs at least one agent to leak)
+  // random incident: exposed API key (needs at least one agent to leak;
+  // secrets managers make leaks rarer)
   if (!state.breach && stats.agentCount > 0) {
-    if (Math.random() < BREACH_CHANCE_PER_SEC * dt) {
+    if (Math.random() < BREACH_CHANCE_PER_SEC * dt * stats.breachChanceMult) {
       state.breach = { purgeRemaining: null };
     }
   }

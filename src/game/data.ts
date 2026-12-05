@@ -18,18 +18,22 @@ export type UpgradeKind =
   | "clickMult"
   | "agentMult"
   | "allMult"
-  | "autoRate";
+  | "autoRate"
+  | "revenueMult"
+  | "userMult"
+  | "breachResist";
 
 export interface UpgradeDef {
   id: string;
   name: string;
   emoji: string;
   flavor: string;
-  baseCost: number; // CP
+  baseCost: number; // CP, or $ when currency is "money"
   growth: number; // cost multiplier per owned (1 = one-shot)
   max?: number; // repeatable cap; omit for one-shot
   kind: UpgradeKind;
   amount: number;
+  currency?: "money"; // omit to price in CP
   upkeepMult?: number; // optional multiplier on API bills while owned
   requires?: string; // id of an upgrade that must be owned first
   note?: string; // extra requirement-style note shown in the shop
@@ -302,6 +306,66 @@ export const UPGRADES: UpgradeDef[] = [
     max: 50,
     kind: "agentMult",
     amount: 0.05,
+  },
+  {
+    id: "growth-hacker",
+    name: "Growth Hacker Intern",
+    emoji: "💼",
+    flavor: "Works for exposure. Yours, mostly, on a spreadsheet.",
+    baseCost: 1500,
+    growth: 1,
+    kind: "revenueMult",
+    amount: 0.1,
+    currency: "money",
+    note: "paid from the bank, not CP",
+  },
+  {
+    id: "ad-blitz",
+    name: "App-Store Ad Blitz",
+    emoji: "📣",
+    flavor: "Every download is a tiny act of faith in your marketing budget.",
+    baseCost: 12000,
+    growth: 1.5,
+    max: 20,
+    kind: "revenueMult",
+    amount: 0.15,
+    currency: "money",
+  },
+  {
+    id: "referral-loop",
+    name: "Referral Loop",
+    emoji: "🔗",
+    flavor: "Give 5%, get 5%. The users do the slopping for you.",
+    baseCost: 45000,
+    growth: 1.7,
+    max: 15,
+    kind: "userMult",
+    amount: 0.2,
+    currency: "money",
+  },
+  {
+    id: "secrets-manager",
+    name: "Secrets Manager (for real this time)",
+    emoji: "🔐",
+    flavor: "The key now lives in a vault. The vault lives in your heart.",
+    baseCost: 250000,
+    growth: 1,
+    kind: "breachResist",
+    amount: 0.5,
+    currency: "money",
+    note: "halves the odds of an API key leak",
+  },
+  {
+    id: "zero-trust",
+    name: "Zero-Trust Rollout",
+    emoji: "🏰",
+    flavor: "Nobody trusts anybody. Especially not the interns.",
+    baseCost: 5000000,
+    growth: 1,
+    kind: "breachResist",
+    amount: 0.5,
+    currency: "money",
+    requires: "secrets-manager",
   },
   {
     id: "ddr4",
