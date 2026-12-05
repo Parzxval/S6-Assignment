@@ -2,7 +2,15 @@
 // module interprets it against one GameState, so pricing, effects, and growth
 // follow a single processing path.
 
-import { AGENTS, LEVEL_REQS, PROGRAMS, UPGRADES } from "./data.ts";
+import {
+  AGENTS,
+  INTERN_BLAME_LINES,
+  INTERN_HIRE_REASONS,
+  INTERN_LAYOFF_LINES,
+  LEVEL_REQS,
+  PROGRAMS,
+  UPGRADES,
+} from "./data.ts";
 import type { AgentDef, ProgramDef, UpgradeDef } from "./data.ts";
 
 // --- tuning constants ---
@@ -14,12 +22,27 @@ export const PUBLISH_GROWTH = 1.8; // publish price per owned copy of a type
 export const LEVEL_COST_GROWTH = 4.5; // CP cost per level
 
 // --- incidents ---
+// Each fix costs a different resource, priced against the player's current
+// state so no option goes stale: rotate costs bank + agent uptime, purge costs
+// CP, the apology is a gamble, and blaming the intern costs the intern.
 export const BREACH_CHANCE_PER_SEC = 0.0025; // once you employ at least one agent
 export const BREACH_USAGE_MULT = 10; // API bills while the key is exposed
-export const BREACH_PURGE_SECONDS = 45; // how long the free fix takes
-export const BREACH_ROTATE_FLOOR = 500; // minimum cost to rotate the key
-export const BREACH_ROTATE_USAGE_SECONDS = 60; // rotate costs this many seconds of normal API spend
+export const BREACH_ROTATE_FLOOR = 200; // minimum cost to rotate the key
+export const BREACH_ROTATE_BANK_SHARE = 0.12; // rotate costs this share of the bank
+export const BREACH_ROTATE_DOWNTIME = 20; // seconds agents stop producing while they redeploy
+export const BREACH_PURGE_SECONDS = 20; // how long the force-push takes (leak keeps running)
+export const BREACH_PURGE_CP_SHARE = 0.15; // CP lost when the force-push wipes a coworker's branch
 export const BREACH_REFUND_SHARE = 0.25; // bank lost when an apology thread gets ratio'd
+export const BREACH_BLAME_RELAPSE = 0.15; // chance the intern leaks the key again on the way out
+
+// --- the unpaid CS major intern ---
+export const INTERN_HIRE_COST = 150; // $ for the first hire
+export const INTERN_HIRE_GROWTH = 1.6; // each rehire costs more (the recruiter AI bills per token)
+export const INTERN_AUTO_RATE = 0.5; // approvals/s the intern clicks for you
+export const INTERN_BREACH_MULT = 1.3; // the key is on a sticky note
+export const INTERN_COOLDOWN = 60; // seconds before HR can hire again after an intern leaves
+export const INTERN_LAYOFF_CP_SECONDS = 10; // "efficiency gains": this many seconds of CP/s
+export const INTERN_LAYOFF_MISFIRE = 0.1; // chance the AI lays off an agent instead
 
 export interface GameState {
   cp: number;
@@ -33,6 +56,14 @@ export interface GameState {
   programs: ProgramInstance[];
   milestones: string[];
   breach: Breach | null; // active API key exposure
+  intern: Intern | null; // the unpaid CS major, if employed
+  internHires: number; // lifetime hires (drives the rehire price)
+  internCooldown: number; // seconds until HR can hire again
+  agentDowntime: number; // seconds agents stay offline after a key rotation
+}
+
+export interface Intern {
+  reason: string; // why the AI hired them
 }
 
 export interface ProgramInstance {
@@ -60,6 +91,10 @@ export function defaultState(): GameState {
     programs: [],
     milestones: [],
     breach: null,
+    intern: null,
+    internHires: 0,
+    internCooldown: 0,
+    agentDowntime: 0,
   };
 }
 
@@ -139,7 +174,13 @@ export function computeStats(state: GameState): Stats {
     usagePerSec += owned * def.upkeep;
   }
   cpPerSec = cpPerSec * agentMult * allMult;
+  if (state.agentDowntime > 0) cpPerSec = 0; // redeploying with the new key
   usagePerSec *= upkeepMult;
+
+  if (state.intern) {
+    autoRate += INTERN_AUTO_RATE;
+    breachChanceMult *= INTERN_BREACH_MULT;
+  }
 
   let users = 0;
   let incomePerSec = 0;
@@ -328,29 +369,56 @@ export function levelUpProgram(
 }
 
 // --- incidents ---
-export function breachRotateCost(state: GameState): number {
-  const usage = computeStats(state).usagePerSec;
-  return Math.max(
-    BREACH_ROTATE_FLOOR,
-    usage * BREACH_ROTATE_USAGE_SECONDS,
-  );
+function pick<T>(list: T[], rng: () => number): T {
+  return list[Math.floor(rng() * list.length) % list.length];
 }
 
+export function breachRotateCost(state: GameState): number {
+  return Math.max(BREACH_ROTATE_FLOOR, state.money * BREACH_ROTATE_BANK_SHARE);
+}
+
+// Instant, but the agents go offline while they redeploy with the new key.
 export function fixBreachRotate(state: GameState): BuyResult {
   if (!state.breach) return { ok: false, reason: "locked" };
   const cost = breachRotateCost(state);
   if (state.money < cost) return { ok: false, reason: "cost" };
   state.money -= cost;
   state.breach = null;
+  state.agentDowntime = BREACH_ROTATE_DOWNTIME;
   return { ok: true };
 }
 
+export function breachPurgeCpLoss(state: GameState): number {
+  return state.cp * BREACH_PURGE_CP_SHARE;
+}
+
+// Free in money, but the force-push takes out a chunk of CP and the leak
+// keeps running until it finishes.
 export function fixBreachPurge(state: GameState): BuyResult {
   if (!state.breach || state.breach.purgeRemaining !== null) {
     return { ok: false, reason: "locked" };
   }
+  state.cp -= breachPurgeCpLoss(state);
   state.breach.purgeRemaining = BREACH_PURGE_SECONDS;
   return { ok: true };
+}
+
+export interface BlameResult {
+  line: string;
+  relapsed: boolean; // the intern leaked the key again on the way out
+}
+
+// Free and instant, as long as you have someone to throw under the bus.
+export function fixBreachBlameIntern(
+  state: GameState,
+  rng: () => number = Math.random,
+): BlameResult | null {
+  if (!state.breach || !state.intern) return null;
+  state.intern = null;
+  state.internCooldown = INTERN_COOLDOWN;
+  const relapsed = rng() < BREACH_BLAME_RELAPSE;
+  state.breach = relapsed ? { purgeRemaining: null } : null;
+  return { line: pick(INTERN_BLAME_LINES, rng), relapsed };
 }
 
 export interface ApologyResult {
@@ -373,6 +441,62 @@ export function fixBreachApology(
   // ...the other half it becomes the main character
   state.money *= 1 - BREACH_REFUND_SHARE;
   return { viral: false, backfired: true };
+}
+
+// --- AI-powered HR: hiring and laying off the intern ---
+export function internHireCost(state: GameState): number {
+  return INTERN_HIRE_COST * Math.pow(INTERN_HIRE_GROWTH, state.internHires);
+}
+
+// Why HR can't hire right now, if anything stops it.
+export function internHireBlocker(state: GameState): string | null {
+  if (state.intern) return "already exploiting one";
+  if (computeStats(state).agentCount === 0) {
+    return "HR is an AI agent: hire one first";
+  }
+  if (state.internCooldown > 0) {
+    return `HR is processing the vibes (${Math.ceil(state.internCooldown)}s)`;
+  }
+  return null;
+}
+
+export function hireIntern(
+  state: GameState,
+  rng: () => number = Math.random,
+): BuyResult {
+  if (internHireBlocker(state)) return { ok: false, reason: "locked" };
+  const cost = internHireCost(state);
+  if (state.money < cost) return { ok: false, reason: "cost" };
+  state.money -= cost;
+  state.internHires += 1;
+  state.intern = { reason: pick(INTERN_HIRE_REASONS, rng) };
+  return { ok: true };
+}
+
+export type LayoffResult =
+  | { misfire: false; line: string; bonusCp: number }
+  | { misfire: true; agentName: string };
+
+export function layOffIntern(
+  state: GameState,
+  rng: () => number = Math.random,
+): LayoffResult | null {
+  if (!state.intern) return null;
+  // sometimes the AI "restructures" the wrong headcount
+  const cheapest = AGENTS.find((def) => (state.agents[def.id] ?? 0) > 0);
+  if (cheapest && rng() < INTERN_LAYOFF_MISFIRE) {
+    state.agents[cheapest.id] -= 1;
+    return { misfire: true, agentName: cheapest.name };
+  }
+  const bonusCp = Math.max(
+    10,
+    computeStats(state).cpPerSec * INTERN_LAYOFF_CP_SECONDS,
+  );
+  state.intern = null;
+  state.internCooldown = INTERN_COOLDOWN;
+  state.cp += bonusCp;
+  state.totalCp += bonusCp;
+  return { misfire: false, line: pick(INTERN_LAYOFF_LINES, rng), bonusCp };
 }
 
 // --- per-frame behavior ---
@@ -412,6 +536,12 @@ export function tick(state: GameState, dt: number): void {
     state.breach.purgeRemaining -= dt;
     if (state.breach.purgeRemaining <= 0) state.breach = null;
   }
+  if (state.agentDowntime > 0) {
+    state.agentDowntime = Math.max(0, state.agentDowntime - dt);
+  }
+  if (state.internCooldown > 0) {
+    state.internCooldown = Math.max(0, state.internCooldown - dt);
+  }
 }
 
 // --- debug helpers (only reachable from the ?debug panel) ---
@@ -421,4 +551,11 @@ export function debugTriggerBreach(state: GameState): void {
 
 export function debugEndBreach(state: GameState): void {
   state.breach = null;
+}
+
+export function debugGrantIntern(state: GameState): void {
+  if (!state.intern) {
+    state.intern = { reason: pick(INTERN_HIRE_REASONS, Math.random) };
+  }
+  state.internCooldown = 0;
 }

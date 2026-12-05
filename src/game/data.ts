@@ -507,6 +507,46 @@ export const PROGRAMS: ProgramDef[] = [
   },
 ];
 
+// --- the unpaid CS major intern (hired and laid off by AI-powered HR) ---
+// Pure flavor text: engine.ts picks lines at random, main.ts shows them.
+export const INTERN_HIRE_REASONS = [
+  "Has 'LeetCode 600' in their bio. Has never shipped anything.",
+  "Said 'I use Arch, btw' in the interview. AI took that as culture fit.",
+  "Only applicant willing to work for course credit at a company with no courses.",
+  "Their GitHub is 40 forks of todo apps. Prolific.",
+  "Asked about a return offer. The AI said 'absolutely' (it hallucinated).",
+  "Résumé said 'synergy' 14 times. Strong hire.",
+  "Listed ChatGPT as a reference. ChatGPT confirmed.",
+  "Applied 0.3s after the posting went up. Initiative.",
+  "Took Data Structures twice. 'For depth.'",
+];
+
+export const INTERN_IDLE_LINES = [
+  "Hour 3 of configuring Neovim.",
+  "Asked the agents for help. The agents asked the intern for help.",
+  "Compensation: exposure, a résumé line, and one (1) free LaCroix.",
+  "Is 'just going to rewrite it in Rust real quick'.",
+  "Keeps the API key on a sticky note. 'For accessibility.'",
+  "Clicking Approve while watching a lecture at 2× speed.",
+  "Updating LinkedIn: 'Software Engineer (AI) @ Stealth'.",
+  "Grinding LeetCode on company time. You aren't paying for the time.",
+];
+
+export const INTERN_LAYOFF_LINES = [
+  "Sent: 'We're thrilled to announce you're no longer part of this journey ✨'",
+  "Severance: a sticker and a reference letter written by GPT.",
+  "The AI also wrote their LinkedIn recommendation. It's glowing. It's about a different person.",
+  "Intern let go. They'll be fine, they're 'learning Rust' now.",
+  "LinkedIn updated: 'Founder, Stealth Startup'.",
+];
+
+export const INTERN_BLAME_LINES = [
+  "Intern blamed. Their defense: 'it was in .env.example, that's not the real one, right?'",
+  "Intern publicly takes the fall. Gains 4,000 LinkedIn followers. You gain nothing.",
+  "Intern blamed. Their LinkedIn now lists 'incident response' as a skill.",
+  "Intern blamed. They're now 'open to work'.",
+];
+
 // --- progression gates shared by every program type ---
 export interface LevelReq {
   agents?: number;

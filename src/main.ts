@@ -5,7 +5,7 @@
 
 // @deno-types="./asset-url.d.ts"
 import logoUrl from "./assets/logo.svg?no-inline";
-import { AGENTS, PROGRAMS, UPGRADES } from "./game/data.ts";
+import { AGENTS, INTERN_IDLE_LINES, PROGRAMS, UPGRADES } from "./game/data.ts";
 import type { AgentDef, ProgramDef, UpgradeDef } from "./game/data.ts";
 import * as game from "./game/engine.ts";
 import * as save from "./game/save.ts";
@@ -371,9 +371,97 @@ function upgradeItem(def: UpgradeDef): ShopItem {
   };
 }
 
+// --- AI-powered HR: the unpaid CS major intern ---
+const hrOwned = el("b", { class: "owned" }, "");
+const hrStatus = el("div", { class: "shop-flavor muted" }, "");
+const hrIdle = el("div", { class: "shop-flavor muted hr-idle" }, "");
+const hrPrice = el("span", { class: "cost" }, "");
+const hrHireBtn = el(
+  "button",
+  { class: "buy", type: "button" },
+  el("span", { class: "buy-label" }, "🤖 AI-hire"),
+  hrPrice,
+);
+const hrLayoffBtn = el(
+  "button",
+  { class: "buy hidden", type: "button" },
+  el("span", { class: "buy-label" }, "🤖 AI-offboard"),
+);
+const hrReq = el("div", { class: "req" }, "");
+
+const hrRow = el(
+  "div",
+  { class: "shop-row hr-row" },
+  el("span", { class: "shop-emoji" }, "🎓"),
+  el(
+    "div",
+    { class: "shop-info" },
+    el("div", { class: "shop-name" }, "Unpaid CS Major Intern", hrOwned),
+    hrStatus,
+    el(
+      "div",
+      { class: "shop-rate" },
+      `+${game.INTERN_AUTO_RATE} approvals/s · API key leaks ×${game.INTERN_BREACH_MULT} as often`,
+    ),
+    hrIdle,
+  ),
+  el("div", { class: "slop-side" }, hrHireBtn, hrLayoffBtn, hrReq),
+);
+
+function updateHr() {
+  if (state.intern) {
+    hrOwned.textContent = "×1";
+    hrStatus.textContent = `Hired by AI because: ${state.intern.reason}`;
+    const lines = INTERN_IDLE_LINES;
+    hrIdle.textContent = `Currently: ${
+      lines[Math.floor(performance.now() / 8000) % lines.length]
+    }`;
+    hrHireBtn.classList.add("hidden");
+    hrLayoffBtn.classList.remove("hidden");
+    hrReq.textContent = "";
+    return;
+  }
+  const blocker = game.internHireBlocker(state);
+  const cost = game.internHireCost(state);
+  hrOwned.textContent = "";
+  hrStatus.textContent =
+    "Nobody yet. The AI recruiter is scanning résumés for the word 'passionate'.";
+  hrIdle.textContent = "";
+  hrHireBtn.classList.remove("hidden");
+  hrLayoffBtn.classList.add("hidden");
+  hrPrice.textContent = fmtMoney(cost);
+  hrHireBtn.disabled = blocker !== null || state.money < cost;
+  hrReq.textContent = blocker ?? "";
+}
+
+hrHireBtn.addEventListener("click", () => {
+  if (!game.hireIntern(state).ok || !state.intern) return;
+  toast(`🎓 The AI hired an unpaid CS major. ${state.intern.reason}`);
+  updateHr();
+  updateHeader();
+});
+
+hrLayoffBtn.addEventListener("click", () => {
+  const result = game.layOffIntern(state);
+  if (!result) return;
+  if (result.misfire) {
+    toast(
+      `🤖 Restructuring complete. ${result.agentName} was deemed redundant. The intern stays (they asked nicely).`,
+    );
+  } else {
+    toast(
+      `📧 ${result.line} (+${fmt(result.bonusCp)} CP of "efficiency gains")`,
+    );
+  }
+  refreshRows();
+  updateHr();
+  updateHeader();
+});
+
 const agentsPane = el(
   "div",
   { class: "pane" },
+  hrRow,
   ...AGENTS.map(agentItem).map(buildRow),
 );
 const upgradesPane = el(
@@ -663,7 +751,13 @@ function openBreachModal() {
     "button",
     { class: "fix-option", type: "button" },
     el("div", { class: "fix-title" }, "🔁 Rotate the key"),
-    el("div", { class: "fix-sub muted" }, `${fmtMoney(rotateCost)} · instant`),
+    el(
+      "div",
+      { class: "fix-sub muted" },
+      `${fmtMoney(rotateCost)} (${
+        Math.round(game.BREACH_ROTATE_BANK_SHARE * 100)
+      }% of bank) · instant · agents offline ${game.BREACH_ROTATE_DOWNTIME}s while they redeploy`,
+    ),
   );
   rotateBtn.disabled = state.money < rotateCost;
   rotateBtn.addEventListener("click", () => {
@@ -678,7 +772,9 @@ function openBreachModal() {
     el(
       "div",
       { class: "fix-sub muted" },
-      `free · ${game.BREACH_PURGE_SECONDS}s of ×${game.BREACH_USAGE_MULT} API bills while it runs`,
+      `free · −${
+        fmt(game.breachPurgeCpLoss(state))
+      } CP (the force-push wiped a coworker's branch) · ${game.BREACH_PURGE_SECONDS}s of ×${game.BREACH_USAGE_MULT} API bills while it runs`,
     ),
   );
   purgeBtn.addEventListener("click", () => {
@@ -708,6 +804,31 @@ function openBreachModal() {
     closeModal();
   });
 
+  // only an option when there's someone to throw under the bus
+  const blameBtn = el(
+    "button",
+    { class: "fix-option", type: "button" },
+    el("div", { class: "fix-title" }, "🙋 Blame the intern"),
+    el(
+      "div",
+      { class: "fix-sub muted" },
+      `free · instant · you lose the intern · ${
+        Math.round(game.BREACH_BLAME_RELAPSE * 100)
+      }% chance they leak it again on the way out`,
+    ),
+  );
+  blameBtn.addEventListener("click", () => {
+    const result = game.fixBreachBlameIntern(state);
+    if (!result) return;
+    toast(`🙋 ${result.line}`);
+    if (result.relapsed) {
+      toast(
+        "🔁 On the way out, the intern pushed the key to their 'portfolio' repo. 47 stars.",
+      );
+    }
+    closeModal();
+  });
+
   const card = el(
     "div",
     { class: "modal-card breach-card" },
@@ -725,6 +846,7 @@ function openBreachModal() {
     rotateBtn,
     purgeBtn,
     apologyBtn,
+    ...(state.intern ? [blameBtn] : []),
   );
   card.querySelector(".close")?.addEventListener("click", closeModal);
   openModal(card);
@@ -740,7 +862,10 @@ app.append(topbar, breachBanner, layout, footer, toasts, modalRoot);
 function updateHeader() {
   const stats = game.computeStats(state);
   cpValue.textContent = Math.floor(state.cp).toLocaleString("en-US");
-  cpsValue.textContent = `+${fmt(stats.cpPerSec)}/s`;
+  cpsValue.textContent = state.agentDowntime > 0
+    ? `offline ${Math.ceil(state.agentDowntime)}s`
+    : `+${fmt(stats.cpPerSec)}/s`;
+  cpsValue.classList.toggle("bad", state.agentDowntime > 0);
   teamValue.textContent = stats.agentCount.toLocaleString("en-US");
   usersValue.textContent = fmt(stats.users);
   moneyValue.textContent = fmtMoney(state.money);
@@ -855,6 +980,7 @@ function frame(now: number) {
   updateHeader();
   updateAffordability();
   updateSlopPane();
+  updateHr();
   requestAnimationFrame(frame);
 }
 
@@ -907,6 +1033,7 @@ if (new URLSearchParams(location.search).has("debug")) {
   });
   dButton("trigger breach", () => game.debugTriggerBreach(state));
   dButton("end breach", () => game.debugEndBreach(state));
+  dButton("grant intern", () => game.debugGrantIntern(state));
   const wipeBtn = el("button", { class: "buy", type: "button" }, "wipe save");
   wipeBtn.addEventListener("click", () => {
     if (wipeBtn.dataset.armed === "1") {

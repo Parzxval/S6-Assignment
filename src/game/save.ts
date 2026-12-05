@@ -72,6 +72,16 @@ export function load(): SaveData | null {
       };
     }
 
+    if (
+      typeof data.intern === "object" && data.intern !== null &&
+      typeof (data.intern as { reason?: unknown }).reason === "string"
+    ) {
+      state.intern = { reason: (data.intern as { reason: string }).reason };
+    }
+    state.internHires = num(data.internHires, 0);
+    state.internCooldown = num(data.internCooldown, 0);
+    state.agentDowntime = num(data.agentDowntime, 0);
+
     return { state, at: num(data.lastSaved, Date.now()) };
   } catch {
     return null; // corrupted save: start fresh rather than crash
