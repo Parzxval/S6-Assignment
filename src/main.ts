@@ -499,6 +499,15 @@ const footer = el(
   "vibe.exe · progress autosaves locally · an AI slop tycoon",
 );
 
+// --- incident banner (shown while the API key is exposed) ---
+const breachText = el("span", { class: "breach-text" }, "");
+const breachBanner = el(
+  "div",
+  { class: "breach-banner hidden" },
+  breachText,
+  el("button", { class: "breach-fix", type: "button" }, "🛠 Fix now"),
+);
+
 // --- publish modal ---
 const modalRoot = el("div", { class: "modal-root hidden" });
 
@@ -610,7 +619,83 @@ function openPublishModal() {
 
 publishBtn.addEventListener("click", openPublishModal);
 
-app.append(topbar, layout, footer, toasts, modalRoot);
+// --- breach incident modal ---
+function openBreachModal() {
+  if (!state.breach) return;
+  const rotateCost = game.breachRotateCost(state);
+
+  const rotateBtn = el(
+    "button",
+    { class: "fix-option", type: "button" },
+    el("div", { class: "fix-title" }, "🔁 Rotate the key"),
+    el("div", { class: "fix-sub muted" }, `${fmtMoney(rotateCost)} · instant`),
+  );
+  rotateBtn.disabled = state.money < rotateCost;
+  rotateBtn.addEventListener("click", () => {
+    if (!game.fixBreachRotate(state).ok) return;
+    closeModal();
+  });
+
+  const purgeBtn = el(
+    "button",
+    { class: "fix-option", type: "button" },
+    el("div", { class: "fix-title" }, "🧹 Purge git history & force-push"),
+    el(
+      "div",
+      { class: "fix-sub muted" },
+      `free · ${game.BREACH_PURGE_SECONDS}s of leaking while it runs`,
+    ),
+  );
+  purgeBtn.addEventListener("click", () => {
+    if (!game.fixBreachPurge(state).ok) return;
+    closeModal();
+  });
+
+  const apologyBtn = el(
+    "button",
+    { class: "fix-option", type: "button" },
+    el("div", { class: "fix-title" }, "🧵 Post an apology thread"),
+    el(
+      "div",
+      { class: "fix-sub muted" },
+      "free · instant · 50% chance it goes viral (+CP)",
+    ),
+  );
+  apologyBtn.addEventListener("click", () => {
+    const result = game.fixBreachApology(state);
+    if (result?.viral) {
+      toast("📣 Your apology went viral. The drama paid in CP.");
+    }
+    closeModal();
+  });
+
+  const card = el(
+    "div",
+    { class: "modal-card breach-card" },
+    el(
+      "div",
+      { class: "panel-head" },
+      el("span", { class: "breach-title" }, "🚨 API KEY EXPOSED"),
+      el("button", { class: "close", type: "button" }, "✕"),
+    ),
+    el(
+      "p",
+      { class: "breach-body" },
+      "Your API key was pushed to a public repo. Bots found it within minutes and are running their own 'side projects' on your card. Fix it before the bill eats you.",
+    ),
+    rotateBtn,
+    purgeBtn,
+    apologyBtn,
+  );
+  card.querySelector(".close")?.addEventListener("click", closeModal);
+  openModal(card);
+}
+
+breachBanner.querySelector(".breach-fix")?.addEventListener("click", () => {
+  if (state.breach) openBreachModal();
+});
+
+app.append(topbar, breachBanner, layout, footer, toasts, modalRoot);
 
 // --- actions ---
 function updateHeader() {
@@ -632,6 +717,7 @@ function updateHeader() {
 }
 
 let debtToastShown = false;
+let hadBreach = false;
 
 approveBtn.addEventListener("click", (event) => {
   const gain = game.approve(state);
@@ -670,6 +756,27 @@ function frame(now: number) {
   if (!debtToastShown && state.money < 0) {
     debtToastShown = true;
     toast("💰 Negative balance — congratulations, you are a startup now.");
+  }
+
+  // breach lifecycle: popup on start, persistent banner while leaking
+  if (state.breach && !hadBreach) {
+    hadBreach = true;
+    toast("🚨 Your API key was exposed! Money is leaking.");
+    openBreachModal();
+  } else if (!state.breach && hadBreach) {
+    hadBreach = false;
+    toast("🧯 Crisis survived. The key is safe. The trust is not.");
+  }
+
+  if (state.breach) {
+    breachBanner.classList.remove("hidden");
+    breachText.textContent = state.breach.purgeRemaining !== null
+      ? `🧹 Purging git history… ${
+        Math.ceil(state.breach.purgeRemaining)
+      }s — losing ${fmtMoney(stats.leakPerSec)}/s`
+      : `🚨 API key exposed — losing ${fmtMoney(stats.leakPerSec)}/s`;
+  } else {
+    breachBanner.classList.add("hidden");
   }
 
   updateHeader();

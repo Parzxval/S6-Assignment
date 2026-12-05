@@ -13,6 +13,12 @@ export const USER_GROWTH = 2.5; // program users per level
 export const PUBLISH_GROWTH = 1.8; // publish price per owned copy of a type
 export const LEVEL_COST_GROWTH = 6; // CP cost per level
 
+// --- incidents ---
+export const BREACH_CHANCE_PER_SEC = 0.0025; // once you employ at least one agent
+export const BREACH_USAGE_MULT = 4; // API bills while the key is exposed
+export const BREACH_PURGE_SECONDS = 20; // how long the free fix takes
+export const BREACH_ROTATE_FLOOR = 75; // minimum cost to rotate the key
+
 export interface GameState {
   cp: number;
   money: number;
@@ -22,12 +28,19 @@ export interface GameState {
   agents: Record<string, number>;
   upgrades: Record<string, number>;
   programs: ProgramInstance[];
+  breach: Breach | null; // active API key exposure
 }
 
 export interface ProgramInstance {
   defId: string;
   name: string;
   level: number;
+}
+
+// While the key is exposed, purgeRemaining === null means "leaking, no fix
+// chosen yet" and a number means "purging git history, this many seconds left".
+export interface Breach {
+  purgeRemaining: number | null;
 }
 
 export function defaultState(): GameState {
@@ -40,6 +53,7 @@ export function defaultState(): GameState {
     agents: {},
     upgrades: {},
     programs: [],
+    breach: null,
   };
 }
 
@@ -51,6 +65,7 @@ export interface Stats {
   users: number;
   incomePerSec: number; // program revenue
   usagePerSec: number; // agent upkeep + program API bills
+  leakPerSec: number; // extra bills while the key is exposed
   netPerSec: number;
 }
 
@@ -103,6 +118,8 @@ export function computeStats(state: GameState): Stats {
   // clout: your slop's users hype up your clicking
   const clout = 1 + Math.min(2, (users / 25000) * 0.01);
 
+  const leakPerSec = state.breach ? usagePerSec * (BREACH_USAGE_MULT - 1) : 0;
+
   return {
     cpPerClick: (1 + clickAdd) * clickMult * clout,
     cpPerSec: cpPerSec * agentMult,
@@ -111,7 +128,8 @@ export function computeStats(state: GameState): Stats {
     users,
     incomePerSec,
     usagePerSec,
-    netPerSec: incomePerSec - usagePerSec,
+    leakPerSec,
+    netPerSec: incomePerSec - usagePerSec - leakPerSec,
   };
 }
 
@@ -262,6 +280,41 @@ export function levelUpProgram(
   return { ok: true };
 }
 
+// --- incidents ---
+export function breachRotateCost(state: GameState): number {
+  const usage = computeStats(state).usagePerSec;
+  return Math.max(BREACH_ROTATE_FLOOR, usage * BREACH_USAGE_MULT * 4);
+}
+
+export function fixBreachRotate(state: GameState): BuyResult {
+  if (!state.breach) return { ok: false, reason: "locked" };
+  const cost = breachRotateCost(state);
+  if (state.money < cost) return { ok: false, reason: "cost" };
+  state.money -= cost;
+  state.breach = null;
+  return { ok: true };
+}
+
+export function fixBreachPurge(state: GameState): BuyResult {
+  if (!state.breach || state.breach.purgeRemaining !== null) {
+    return { ok: false, reason: "locked" };
+  }
+  state.breach.purgeRemaining = BREACH_PURGE_SECONDS;
+  return { ok: true };
+}
+
+export function fixBreachApology(state: GameState): { viral: boolean } | null {
+  if (!state.breach) return null;
+  state.breach = null;
+  // the internet loves a good apology thread, 50% of the time
+  const viral = Math.random() < 0.5;
+  if (viral) {
+    const stats = computeStats(state);
+    state.cp += Math.max(50, stats.cpPerSec * 45);
+  }
+  return { viral };
+}
+
 // --- per-frame behavior ---
 export function approve(state: GameState): number {
   const gain = computeStats(state).cpPerClick;
@@ -281,5 +334,16 @@ export function tick(state: GameState, dt: number): void {
       state.autoApprovals += 1;
       state.cp += stats.cpPerClick;
     }
+  }
+
+  // random incident: exposed API key (needs at least one agent to leak)
+  if (!state.breach && stats.agentCount > 0) {
+    if (Math.random() < BREACH_CHANCE_PER_SEC * dt) {
+      state.breach = { purgeRemaining: null };
+    }
+  }
+  if (state.breach && state.breach.purgeRemaining !== null) {
+    state.breach.purgeRemaining -= dt;
+    if (state.breach.purgeRemaining <= 0) state.breach = null;
   }
 }
