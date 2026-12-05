@@ -8,10 +8,13 @@ import logoUrl from "./assets/logo.svg?no-inline";
 import { AGENTS, PROGRAMS, UPGRADES } from "./game/data.ts";
 import type { AgentDef, ProgramDef, UpgradeDef } from "./game/data.ts";
 import * as game from "./game/engine.ts";
+import * as save from "./game/save.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
 const state = game.defaultState();
+const loaded = save.load();
+if (loaded) Object.assign(state, loaded.state);
 
 // --- formatting ---
 const UNITS = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
@@ -192,6 +195,7 @@ const approveBtn = el(
 const statsClicks = el("b", {}, "0");
 const statsAuto = el("b", {}, "0");
 const statsSlop = el("b", {}, "0");
+const statsTotal = el("b", {}, "0");
 
 const left = el(
   "section",
@@ -210,6 +214,7 @@ const left = el(
     el("div", { class: "stat" }, el("span", {}, "clicks"), statsClicks),
     el("div", { class: "stat" }, el("span", {}, "auto-approvals"), statsAuto),
     el("div", { class: "stat" }, el("span", {}, "slop shipped"), statsSlop),
+    el("div", { class: "stat" }, el("span", {}, "CP all-time"), statsTotal),
   ),
   floaters,
 );
@@ -308,6 +313,8 @@ function upgradeEffectLabel(def: UpgradeDef): string {
       return `×${def.amount} click power`;
     case "agentMult":
       return `+${Math.round(def.amount * 100)}% agent output`;
+    case "allMult":
+      return `×${def.amount} ALL Completion Points`;
     case "autoRate":
       return `+${def.amount} approvals/s`;
   }
@@ -713,10 +720,47 @@ function updateHeader() {
   statsClicks.textContent = state.clicks.toLocaleString("en-US");
   statsAuto.textContent = state.autoApprovals.toLocaleString("en-US");
   statsSlop.textContent = state.programs.length.toLocaleString("en-US");
+  statsTotal.textContent = fmt(state.totalCp);
   approveSub.textContent = `+${fmt(stats.cpPerClick)} CP`;
 }
 
-let debtToastShown = false;
+function maybeMilestone(id: string, text: string) {
+  if (game.grantMilestone(state, id)) toast(text);
+}
+
+function checkMilestones(stats: game.Stats) {
+  if (stats.agentCount > 0) {
+    maybeMilestone(
+      "first-agent",
+      "🤖 An agent is approving edits for you. You are a manager now.",
+    );
+  }
+  if (state.programs.length > 0) {
+    maybeMilestone(
+      "first-slop",
+      "🚀 First slop shipped. Real users, fake software.",
+    );
+  }
+  if (state.money < 0) {
+    maybeMilestone(
+      "in-debt",
+      "💰 Negative balance — congratulations, you are a startup now.",
+    );
+  }
+  if (state.totalCp >= 1000000) {
+    maybeMilestone(
+      "million",
+      "🎉 1,000,000 CP earned all-time. Your AI is proud. Probably.",
+    );
+  }
+  if ((state.upgrades["ddr5"] ?? 0) > 0) {
+    maybeMilestone(
+      "ram",
+      "🧬 16GB DDR5 installed. Comically large. Achievable.",
+    );
+  }
+}
+
 let hadBreach = false;
 
 approveBtn.addEventListener("click", (event) => {
@@ -753,10 +797,7 @@ function frame(now: number) {
     approveLine();
   }
 
-  if (!debtToastShown && state.money < 0) {
-    debtToastShown = true;
-    toast("💰 Negative balance — congratulations, you are a startup now.");
-  }
+  checkMilestones(stats);
 
   // breach lifecycle: popup on start, persistent banner while leaking
   if (state.breach && !hadBreach) {
@@ -785,7 +826,73 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-// --- boot ---
+// --- boot: offline catch-up, autosave, debug panel ---
+if (loaded) {
+  const elapsed = Math.min(8 * 3600, (Date.now() - loaded.at) / 1000);
+  if (elapsed > 90) {
+    const stats = game.computeStats(state);
+    const cpBefore = state.cp;
+    state.cp += stats.cpPerSec * elapsed * 0.5;
+    state.totalCp += stats.cpPerSec * elapsed * 0.5;
+    state.money += stats.netPerSec * elapsed * 0.5;
+    state.autoApprovals += Math.floor(stats.autoRate * elapsed * 0.5);
+    toast(
+      `🌙 While you were away (~${
+        Math.round(elapsed / 60)
+      } min), the agents banked +${fmt(state.cp - cpBefore)} CP.`,
+    );
+  }
+}
+
+setInterval(() => save.save(state), 10000);
+globalThis.addEventListener("pagehide", () => save.save(state));
+
+if (new URLSearchParams(location.search).has("debug")) {
+  const panel = el(
+    "div",
+    { class: "debug" },
+    el("div", { class: "panel-head" }, el("span", {}, "DEBUG (?debug)")),
+  );
+  const dButton = (label: string, fn: () => void) => {
+    const button = el("button", { class: "buy", type: "button" }, label);
+    button.addEventListener("click", fn);
+    panel.append(button);
+  };
+  dButton("+100 CP", () => {
+    state.cp += 100;
+  });
+  dButton("+10K CP", () => {
+    state.cp += 10000;
+  });
+  dButton("+1M CP", () => {
+    state.cp += 1000000;
+  });
+  dButton("+$500", () => {
+    state.money += 500;
+  });
+  dButton("+$10K", () => {
+    state.money += 10000;
+  });
+  dButton("trigger breach", () => game.debugTriggerBreach(state));
+  dButton("end breach", () => game.debugEndBreach(state));
+  const wipeBtn = el("button", { class: "buy", type: "button" }, "wipe save");
+  wipeBtn.addEventListener("click", () => {
+    if (wipeBtn.dataset.armed === "1") {
+      save.wipe();
+      location.reload();
+      return;
+    }
+    wipeBtn.dataset.armed = "1";
+    wipeBtn.textContent = "sure? click again";
+    setTimeout(() => {
+      wipeBtn.dataset.armed = "";
+      wipeBtn.textContent = "wipe save";
+    }, 2500);
+  });
+  panel.append(wipeBtn);
+  app.append(panel);
+}
+
 pushPendingLine();
 refreshRows();
 renderSlopPane();

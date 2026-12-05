@@ -21,6 +21,7 @@ export const BREACH_ROTATE_FLOOR = 75; // minimum cost to rotate the key
 
 export interface GameState {
   cp: number;
+  totalCp: number;
   money: number;
   clicks: number;
   autoApprovals: number;
@@ -28,6 +29,7 @@ export interface GameState {
   agents: Record<string, number>;
   upgrades: Record<string, number>;
   programs: ProgramInstance[];
+  milestones: string[];
   breach: Breach | null; // active API key exposure
 }
 
@@ -46,6 +48,7 @@ export interface Breach {
 export function defaultState(): GameState {
   return {
     cp: 0,
+    totalCp: 0,
     money: START_MONEY,
     clicks: 0,
     autoApprovals: 0,
@@ -53,8 +56,16 @@ export function defaultState(): GameState {
     agents: {},
     upgrades: {},
     programs: [],
+    milestones: [],
     breach: null,
   };
+}
+
+// First time a milestone id is granted, returns true (the caller shows it).
+export function grantMilestone(state: GameState, id: string): boolean {
+  if (state.milestones.includes(id)) return false;
+  state.milestones.push(id);
+  return true;
 }
 
 export interface Stats {
@@ -74,11 +85,14 @@ export function computeStats(state: GameState): Stats {
   let clickAdd = 0;
   let clickMult = 1;
   let agentMult = 1;
+  let allMult = 1;
+  let upkeepMult = 1;
   let autoRate = 0;
 
   for (const def of UPGRADES) {
     const owned = state.upgrades[def.id] ?? 0;
     if (owned === 0) continue;
+    if (def.upkeepMult !== undefined) upkeepMult *= def.upkeepMult;
     switch (def.kind) {
       case "clickAdd":
         clickAdd += def.amount * owned;
@@ -88,6 +102,9 @@ export function computeStats(state: GameState): Stats {
         break;
       case "agentMult":
         agentMult *= 1 + def.amount * owned;
+        break;
+      case "allMult":
+        allMult *= def.amount;
         break;
       case "autoRate":
         autoRate += def.amount;
@@ -104,6 +121,8 @@ export function computeStats(state: GameState): Stats {
     cpPerSec += owned * def.cps;
     usagePerSec += owned * def.upkeep;
   }
+  cpPerSec = cpPerSec * agentMult * allMult;
+  usagePerSec *= upkeepMult;
 
   let users = 0;
   let incomePerSec = 0;
@@ -121,8 +140,8 @@ export function computeStats(state: GameState): Stats {
   const leakPerSec = state.breach ? usagePerSec * (BREACH_USAGE_MULT - 1) : 0;
 
   return {
-    cpPerClick: (1 + clickAdd) * clickMult * clout,
-    cpPerSec: cpPerSec * agentMult,
+    cpPerClick: (1 + clickAdd) * clickMult * allMult * clout,
+    cpPerSec,
     autoRate,
     agentCount,
     users,
@@ -319,13 +338,17 @@ export function fixBreachApology(state: GameState): { viral: boolean } | null {
 export function approve(state: GameState): number {
   const gain = computeStats(state).cpPerClick;
   state.cp += gain;
+  state.totalCp += gain;
   state.clicks += 1;
   return gain;
 }
 
 export function tick(state: GameState, dt: number): void {
   const stats = computeStats(state);
-  if (stats.cpPerSec > 0) state.cp += stats.cpPerSec * dt;
+  if (stats.cpPerSec > 0) {
+    state.cp += stats.cpPerSec * dt;
+    state.totalCp += stats.cpPerSec * dt;
+  }
   state.money += stats.netPerSec * dt;
   if (stats.autoRate > 0) {
     state.autoAcc += stats.autoRate * dt;
@@ -333,6 +356,7 @@ export function tick(state: GameState, dt: number): void {
       state.autoAcc -= 1;
       state.autoApprovals += 1;
       state.cp += stats.cpPerClick;
+      state.totalCp += stats.cpPerClick;
     }
   }
 
@@ -346,4 +370,13 @@ export function tick(state: GameState, dt: number): void {
     state.breach.purgeRemaining -= dt;
     if (state.breach.purgeRemaining <= 0) state.breach = null;
   }
+}
+
+// --- debug helpers (only reachable from the ?debug panel) ---
+export function debugTriggerBreach(state: GameState): void {
+  if (!state.breach) state.breach = { purgeRemaining: null };
+}
+
+export function debugEndBreach(state: GameState): void {
+  state.breach = null;
 }

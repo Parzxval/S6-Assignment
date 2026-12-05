@@ -17,6 +17,7 @@ export type UpgradeKind =
   | "clickAdd"
   | "clickMult"
   | "agentMult"
+  | "allMult"
   | "autoRate";
 
 export interface UpgradeDef {
@@ -29,6 +30,7 @@ export interface UpgradeDef {
   max?: number; // repeatable cap; omit for one-shot
   kind: UpgradeKind;
   amount: number;
+  upkeepMult?: number; // optional multiplier on API bills while owned
   requires?: string; // id of an upgrade that must be owned first
   note?: string; // extra requirement-style note shown in the shop
 }
@@ -63,6 +65,36 @@ export const AGENTS: AgentDef[] = [
     growth: 1.15,
     cps: 25,
     upkeep: 1.8,
+  },
+  {
+    id: "swarm",
+    name: "Agent Swarm Node",
+    emoji: "🐝",
+    flavor: "One of many. The others are also one of many.",
+    baseCost: 25000,
+    growth: 1.15,
+    cps: 180,
+    upkeep: 12,
+  },
+  {
+    id: "factory",
+    name: "Autonomous Slop Factory",
+    emoji: "🏭",
+    flavor: "12,000 lines per second. None reviewed.",
+    baseCost: 250000,
+    growth: 1.15,
+    cps: 1400,
+    upkeep: 85,
+  },
+  {
+    id: "recursive",
+    name: "Recursive Self-Improver (safe™)",
+    emoji: "♾️",
+    flavor: "Promised it would stop. Lied, but productively.",
+    baseCost: 2500000,
+    growth: 1.15,
+    cps: 11000,
+    upkeep: 650,
   },
 ];
 
@@ -224,6 +256,73 @@ export const UPGRADES: UpgradeDef[] = [
     kind: "agentMult",
     amount: 0.5,
     note: "required for program level 5+",
+  },
+  {
+    id: "gpu-5090",
+    name: "RTX 5090 (one GPU, somehow)",
+    emoji: "🎮",
+    flavor: "Your landlord can feel it.",
+    baseCost: 80000,
+    growth: 1,
+    kind: "agentMult",
+    amount: 1,
+    upkeepMult: 1.3,
+    note: "required for program level 7+",
+  },
+  {
+    id: "datacenter",
+    name: "Datacenter Lease (whole floor)",
+    emoji: "🏢",
+    flavor: "The 'cloud' is a basement in San Jose.",
+    baseCost: 5000000,
+    growth: 1,
+    kind: "agentMult",
+    amount: 1,
+    upkeepMult: 1.4,
+  },
+  {
+    id: "cluster",
+    name: "Personal LLM Cluster",
+    emoji: "🛰️",
+    flavor: "Your own little GPT-7. It only writes slop.",
+    baseCost: 50000000,
+    growth: 1,
+    kind: "agentMult",
+    amount: 1.5,
+    upkeepMult: 1.3,
+    note: "required for program level 8+",
+  },
+  {
+    id: "layers",
+    name: "Stack More Layers",
+    emoji: "🥞",
+    flavor: "Just one more layer. Trust the process.",
+    baseCost: 2000000,
+    growth: 1.6,
+    max: 50,
+    kind: "agentMult",
+    amount: 0.05,
+  },
+  {
+    id: "ddr4",
+    name: "8GB DDR4 (Facebook Marketplace)",
+    emoji: "🧊",
+    flavor: "'Gently used,' said the listing. It lied.",
+    baseCost: 300000000,
+    growth: 1,
+    kind: "allMult",
+    amount: 1.5,
+  },
+  {
+    id: "ddr5",
+    name: "16GB DDR5",
+    emoji: "🧬",
+    flavor: "Comically large. Achievable. RGB sold separately.",
+    baseCost: 250000000000,
+    growth: 1,
+    kind: "allMult",
+    amount: 4,
+    note: "unlocks program level 10 · the final form of hardware",
   },
 ];
 

@@ -677,6 +677,33 @@ body {
   }
 }
 
+/* --- debug panel (?debug) --- */
+.debug {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 40;
+  background: var(--panel);
+  border: 1px dashed var(--amber);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 260px;
+}
+
+.debug .buy {
+  min-width: 0;
+  font-size: 11px;
+  padding: 6px 8px;
+}
+
+.debug .panel-head {
+  width: 100%;
+  margin: 0 0 2px;
+}
+
 @keyframes pop {
   from {
     transform: translateY(8px);
