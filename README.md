@@ -33,13 +33,23 @@ finally an "'AGI' browser tab" — until you can afford the endgame capstone:
    users — later levels require more agents, more users, or specific hardware.
 5. **🔑 Incidents** — once you hire agents, your production API key will
    eventually leak (it was only a matter of time). While it's out, API bills
-   run **×10** until you fix it: **rotate the key** (instant, costs about a
-   minute of normal API spend), **purge git history** (free, but 45 seconds
-   of ×10 bills while it runs), or **post an apology thread** (free and
-   instant, but a coin flip: 50% chance it goes viral and you earn CP, 50%
-   chance it gets ratio'd and you lose 25% of your bank to refunds).
-   Secrets managers make leaks rarer.
-6. Progress autosaves to localStorage every 10 seconds; coming back within 8
+   run **×10** until you fix it. Each fix costs something different:
+   **rotate the key** (instant, costs 12% of your bank, and your agents go
+   offline for 20 seconds while they redeploy), **purge git history** (free
+   in money, but the force-push wipes 15% of your CP and the leak runs 20
+   more seconds), **post an apology thread** (free and instant, but a coin
+   flip: 50% viral for bonus CP, 50% ratio'd for −25% of your bank), or —
+   if you have an intern — **blame the intern** (free and instant, but you
+   lose the intern, and 15% of the time they leak the key again on the way
+   out). Secrets managers make leaks rarer.
+6. **🎓 Unpaid CS Major Intern** — top of the Agents tab, unlocked once you
+   have an AI agent to run HR. The AI hires one for cash (each rehire costs
+   ×1.6 more) and tells you why; the intern clicks Approve for you
+   (+0.5/s) but keeps the API key on a sticky note (leaks ×1.3 as often).
+   The AI can also lay them off for a small CP bonus, but 10% of the time it
+   "restructures" one of your agents instead. After an intern leaves, HR
+   needs 60 seconds before the next hire.
+7. Progress autosaves to localStorage every 10 seconds; coming back within 8
    hours grants offline catch-up at half rate.
 
 Tip for recording the demo video: open the game with **`?debug`** for a panel

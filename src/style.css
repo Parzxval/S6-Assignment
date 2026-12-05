@@ -93,7 +93,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.res-value.bad {
+.res-value.bad,
+.res b.bad {
   color: var(--red);
 }
 
@@ -371,8 +372,14 @@ body {
   border-color: var(--teal);
 }
 
-.pane.hidden {
+.pane.hidden,
+.buy.hidden {
   display: none;
+}
+
+/* --- the unpaid CS major intern --- */
+.hr-idle {
+  font-style: italic;
 }
 
 /* --- published slop --- */
