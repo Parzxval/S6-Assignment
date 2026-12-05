@@ -95,6 +95,8 @@ sequence.
   which has no explicit repository license. No new license is assigned to
   that material. The D1 scaffold and original SVG were authored with OpenAI
   GPT-6 Astra assistance. Dependencies retain their respective licenses.
-- Game design, code and balance were developed with AI assistance (GitHub
-  Copilot / OpenCode agent), per the course AI policy — see the commit
-  history for the increment-by-increment record (`Assisted-by` trailers).
+- Game design, code and balance were developed with AI assistance — the
+  OpenCode coding agent running **Z.ai GLM-5.3-Flash** (via OpenRouter) —
+  per the course AI policy. See the commit history for the
+  increment-by-increment record (`Assisted-by: Z.ai-GLM-5.3-Flash/openrouter:z-ai/glm-5.3-flash`
+  trailers on each agent-authored commit).
