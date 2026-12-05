@@ -10,7 +10,6 @@ const app = document.querySelector<HTMLElement>("#app")!;
 // --- state ---
 let cp = 0;
 let clicks = 0;
-const CP_PER_CLICK = 1;
 
 // --- formatting ---
 const UNITS = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
@@ -100,6 +99,198 @@ function agentCount(): number {
   let total = 0;
   for (const def of AGENTS) total += agents[def.id] ?? 0;
   return total;
+}
+
+// --- upgrades: tools and hardware that change how the system grows ---
+interface UpgradeDef {
+  id: string;
+  name: string;
+  emoji: string;
+  flavor: string;
+  baseCost: number;
+  growth: number;
+  max?: number;
+  kind: "clickAdd" | "clickMult" | "agentMult" | "autoRate";
+  amount: number;
+  requires?: string;
+}
+
+const UPGRADES: UpgradeDef[] = [
+  {
+    id: "prompt-101",
+    name: "Prompt Engineering 101",
+    emoji: "🙏",
+    flavor: "Say 'please'. Nobody knows why it works.",
+    baseCost: 15,
+    growth: 1,
+    kind: "clickAdd",
+    amount: 1,
+  },
+  {
+    id: "few-shot",
+    name: "Few-Shot Examples",
+    emoji: "📚",
+    flavor: "Show, don't tell. Then tell anyway.",
+    baseCost: 150,
+    growth: 1,
+    kind: "clickAdd",
+    amount: 2,
+  },
+  {
+    id: "cot",
+    name: "Chain-of-Thought Vibes",
+    emoji: "🧠",
+    flavor: "Let it think out loud. Skip to the good part.",
+    baseCost: 800,
+    growth: 1,
+    kind: "clickMult",
+    amount: 2,
+  },
+  {
+    id: "monitor",
+    name: "Second Monitor",
+    emoji: "🖥️",
+    flavor: "For diffs you will never actually read.",
+    baseCost: 1500,
+    growth: 1,
+    kind: "clickAdd",
+    amount: 6,
+  },
+  {
+    id: "rgb",
+    name: "RGB Mechanical Keyboard",
+    emoji: "⌨️",
+    flavor: "+15% FPS on reality.",
+    baseCost: 4000,
+    growth: 1,
+    kind: "clickMult",
+    amount: 2,
+  },
+  {
+    id: "duck",
+    name: "Rubber Duck Review",
+    emoji: "🦆",
+    flavor:
+      "Explain your code to a duck. The duck is not impressed, but the agents are.",
+    baseCost: 2000,
+    growth: 1.5,
+    max: 40,
+    kind: "agentMult",
+    amount: 0.05,
+  },
+  {
+    id: "autoclicker",
+    name: "autoclicker.exe",
+    emoji: "🖱️",
+    flavor: "It's not cheating if the game is about cheating.",
+    baseCost: 6000,
+    growth: 1,
+    kind: "autoRate",
+    amount: 1,
+  },
+  {
+    id: "temp09",
+    name: "Temperature 0.9",
+    emoji: "🔥",
+    flavor: "Max creativity. Min correctness.",
+    baseCost: 30000,
+    growth: 1,
+    kind: "clickMult",
+    amount: 2,
+  },
+  {
+    id: "autoclicker2",
+    name: "autoclicker.exe (turbo)",
+    emoji: "⚡",
+    flavor: "The mouse file was never opened.",
+    baseCost: 60000,
+    growth: 1,
+    kind: "autoRate",
+    amount: 4,
+    requires: "autoclicker",
+  },
+  {
+    id: "mixture",
+    name: "Mixture of Agents",
+    emoji: "🎛️",
+    flavor: "Eight models argue. You approve the winner.",
+    baseCost: 200000,
+    growth: 1,
+    kind: "clickMult",
+    amount: 3,
+  },
+  {
+    id: "autoclicker3",
+    name: "autoclicker.exe (kilo)",
+    emoji: "💥",
+    flavor: "You have become the autoclicker.",
+    baseCost: 1000000,
+    growth: 1,
+    kind: "autoRate",
+    amount: 15,
+    requires: "autoclicker2",
+  },
+];
+
+const upgrades: Record<string, number> = {};
+
+function upgradeOwned(id: string): number {
+  return upgrades[id] ?? 0;
+}
+
+function upgradeCost(def: UpgradeDef): number {
+  return def.baseCost * Math.pow(def.growth, upgradeOwned(def.id));
+}
+
+function upgradeMaxed(def: UpgradeDef): boolean {
+  return def.max !== undefined && upgradeOwned(def.id) >= def.max;
+}
+
+function upgradeLocked(def: UpgradeDef): boolean {
+  return def.requires !== undefined && upgradeOwned(def.requires) === 0;
+}
+
+// --- derived stats ---
+function clickAdd(): number {
+  let total = 0;
+  for (const def of UPGRADES) {
+    if (def.kind === "clickAdd") total += def.amount * upgradeOwned(def.id);
+  }
+  return total;
+}
+
+function clickMult(): number {
+  let total = 1;
+  for (const def of UPGRADES) {
+    if (def.kind === "clickMult" && upgradeOwned(def.id) > 0) {
+      total *= def.amount;
+    }
+  }
+  return total;
+}
+
+function agentMult(): number {
+  let total = 1;
+  for (const def of UPGRADES) {
+    if (def.kind === "agentMult") {
+      total *= 1 + def.amount * upgradeOwned(def.id);
+    }
+  }
+  return total;
+}
+
+function autoRate(): number {
+  let total = 0;
+  for (const def of UPGRADES) {
+    if (def.kind === "autoRate" && upgradeOwned(def.id) > 0) {
+      total += def.amount;
+    }
+  }
+  return total;
+}
+
+function cpPerClick(): number {
+  return (1 + clickAdd()) * clickMult();
 }
 
 // --- the fake diff the AI keeps producing ---
@@ -199,14 +390,17 @@ const topbar = el(
 
 const floaters = el("div", { class: "floaters" });
 
+const approveSub = el("span", { class: "approve-sub" }, "+1 CP");
+
 const approveBtn = el(
   "button",
   { class: "approve", type: "button" },
   el("span", { class: "approve-main" }, "✅ Approve edit"),
-  el("span", { class: "approve-sub" }, `+${CP_PER_CLICK} CP`),
+  approveSub,
 );
 
 const statsClicks = el("b", {}, "0");
+const statsAuto = el("b", {}, "0");
 
 const left = el(
   "section",
@@ -223,6 +417,7 @@ const left = el(
     "div",
     { class: "stats" },
     el("div", { class: "stat" }, el("span", {}, "clicks"), statsClicks),
+    el("div", { class: "stat" }, el("span", {}, "auto-approvals"), statsAuto),
   ),
   floaters,
 );
@@ -277,6 +472,72 @@ function refreshAgentRows() {
   }
 }
 
+// --- upgrade shop rows (per-item logic, for now) ---
+interface UpgradeRowRefs {
+  def: UpgradeDef;
+  owned: HTMLElement;
+  cost: HTMLElement;
+  label: HTMLElement;
+  button: HTMLButtonElement;
+}
+
+const upgradeRows: UpgradeRowRefs[] = [];
+
+function upgradeEffectLabel(def: UpgradeDef): string {
+  switch (def.kind) {
+    case "clickAdd":
+      return `+${fmt(def.amount)} CP per click`;
+    case "clickMult":
+      return `×${def.amount} click power`;
+    case "agentMult":
+      return `+${Math.round(def.amount * 100)}% agent output`;
+    case "autoRate":
+      return `+${def.amount} approvals/s`;
+  }
+}
+
+function buildUpgradeRow(def: UpgradeDef): HTMLDivElement {
+  const owned = el("b", { class: "owned" }, "");
+  const cost = el("span", { class: "cost" }, "");
+  const label = el("span", { class: "buy-label" }, "buy");
+  const button = el("button", { class: "buy", type: "button" }, label, cost);
+  button.addEventListener("click", () => {
+    if (upgradeMaxed(def) || upgradeLocked(def)) return;
+    const price = upgradeCost(def);
+    if (cp < price) return; // unaffordable purchases are prevented
+    cp -= price;
+    upgrades[def.id] = (upgrades[def.id] ?? 0) + 1;
+    refreshUpgradeRows();
+    updateHeader();
+  });
+  upgradeRows.push({ def, owned, cost, label, button });
+  return el(
+    "div",
+    { class: "shop-row" },
+    el("span", { class: "shop-emoji" }, def.emoji),
+    el(
+      "div",
+      { class: "shop-info" },
+      el("div", { class: "shop-name" }, def.name, owned),
+      el("div", { class: "shop-flavor muted" }, def.flavor),
+      el("div", { class: "shop-rate" }, upgradeEffectLabel(def)),
+    ),
+    button,
+  );
+}
+
+function refreshUpgradeRows() {
+  for (const row of upgradeRows) {
+    const count = upgradeOwned(row.def.id);
+    const maxed = upgradeMaxed(row.def);
+    const locked = upgradeLocked(row.def);
+    row.owned.textContent = count > 0 ? `×${count}` : "";
+    row.cost.textContent = maxed ? "" : `${fmt(upgradeCost(row.def))} CP`;
+    row.label.textContent = maxed ? "max" : locked ? "locked" : "buy";
+    row.button.disabled = maxed || locked;
+  }
+}
+
 const right = el(
   "aside",
   { class: "panel" },
@@ -284,13 +545,11 @@ const right = el(
     "div",
     { class: "panel-head" },
     el("span", {}, "SHOP"),
-    el("span", { class: "muted" }, "AI agents"),
+    el("span", { class: "muted" }, "vibecoding gear"),
   ),
-  el(
-    "p",
-    { class: "muted" },
-    "Agents approve edits for you, in CP per second.",
-  ),
+  el("div", { class: "section-title" }, "🛠️ Tools & hardware"),
+  ...UPGRADES.map(buildUpgradeRow),
+  el("div", { class: "section-title" }, "🤖 AI agents"),
   ...AGENTS.map(buildAgentRow),
 );
 
@@ -304,25 +563,46 @@ const footer = el(
 app.append(topbar, layout, footer);
 
 // --- actions ---
+let autoAcc = 0;
+let autoApprovals = 0;
+
 function updateHeader() {
   cpValue.textContent = Math.floor(cp).toLocaleString("en-US");
-  cpsValue.textContent = `+${fmt(agentCps())}/s`;
+  cpsValue.textContent = `+${fmt(agentCps() * agentMult())}/s`;
   teamValue.textContent = agentCount().toLocaleString("en-US");
   statsClicks.textContent = clicks.toLocaleString("en-US");
+  statsAuto.textContent = Math.floor(autoApprovals).toLocaleString("en-US");
+  approveSub.textContent = `+${fmt(cpPerClick())} CP`;
 }
 
 function updateAffordability() {
   for (const row of agentRows) {
     row.button.disabled = cp < agentCost(row.def);
   }
+  for (const row of upgradeRows) {
+    const blocked = upgradeMaxed(row.def) || upgradeLocked(row.def);
+    row.button.disabled = blocked || cp < upgradeCost(row.def);
+  }
+}
+
+function runAutoApprovals(dt: number) {
+  const rate = autoRate();
+  if (rate <= 0) return;
+  autoAcc += rate * dt;
+  while (autoAcc >= 1) {
+    autoAcc -= 1;
+    autoApprovals++;
+    cp += cpPerClick();
+  }
 }
 
 approveBtn.addEventListener("click", (event) => {
-  cp += CP_PER_CLICK;
+  const gain = cpPerClick();
+  cp += gain;
   clicks++;
   approveLine();
 
-  const floater = el("span", { class: "floater" }, `+${CP_PER_CLICK} CP`);
+  const floater = el("span", { class: "floater" }, `+${fmt(gain)} CP`);
   const panelRect = left.getBoundingClientRect();
   floater.style.left = `${
     event.clientX - panelRect.left + (Math.random() * 48 - 24)
@@ -336,13 +616,22 @@ approveBtn.addEventListener("click", (event) => {
 
 // --- main loop: growth depends on elapsed seconds, not frame count ---
 let lastFrame = performance.now();
+let visualAcc = 0;
 
 function frame(now: number) {
   const dt = Math.min(1, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  const cps = agentCps();
+  const cps = agentCps() * agentMult();
   if (cps > 0) cp += cps * dt;
+  runAutoApprovals(dt);
+
+  // the shop's diff lines tick along as long as anything is approving
+  visualAcc += dt;
+  if (visualAcc >= 0.7 && (cps > 0 || autoRate() > 0)) {
+    visualAcc = 0;
+    approveLine();
+  }
 
   updateHeader();
   updateAffordability();
@@ -352,5 +641,6 @@ function frame(now: number) {
 // --- boot ---
 pushPendingLine();
 refreshAgentRows();
+refreshUpgradeRows();
 updateHeader();
 requestAnimationFrame(frame);

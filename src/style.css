@@ -260,6 +260,17 @@ body {
 }
 
 /* --- shop --- */
+.section-title {
+  margin: 14px 0 4px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-dim);
+}
+
+.section-title + .shop-row {
+  border-top: 0;
+}
+
 .shop-row {
   display: flex;
   align-items: center;
